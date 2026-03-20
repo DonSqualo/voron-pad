@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>VORON PAD</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+
+    * { margin: 0; padding: 0; box-sizing: border-box; scrollbar-width: none; }
+    *::-webkit-scrollbar { display: none; }
+
+    body {
+      background: #000;
+      overflow: hidden;
+      font-family: 'Share Tech Mono', 'Courier New', monospace;
+      color: #0f8;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+    }
+
+    /* CRT / GITS overlay effects */
+    .noise {
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      opacity: 0.04;
+      pointer-events: none;
+      z-index: 9998;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+    }
+
+    .scanline {
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 255, 136, 0.015) 0px,
+        rgba(0, 255, 136, 0.015) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    .vignette {
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.6) 100%);
+      pointer-events: none;
+      z-index: 9997;
+    }
+
+    #main-canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      display: block;
+    }
+
+    #hud {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      pointer-events: none;
+      z-index: 100;
+    }
+
+    #hud > * { pointer-events: auto; }
+
+    /* --- GITS-style header bar --- */
+    #header {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 12px;
+      font-size: 12px;
+      color: #0a6;
+      letter-spacing: 2px;
+      background: rgba(0,8,4,0.85);
+      border-bottom: 1px solid #0a6;
+      pointer-events: none;
+      text-transform: uppercase;
+    }
+
+    #header .sys-id { color: #0f8; font-weight: bold; }
+    #header .connected { color: #0f8; }
+    #header .disconnected { color: #f33; }
+    #header .gamepad-active { color: #0af; }
+
+    /* --- Left HUD: Position readout --- */
+    #panel-pos {
+      position: absolute;
+      top: 30px;
+      left: 0;
+      padding: 8px 12px;
+      background: rgba(0,8,4,0.7);
+      border-right: 1px solid #063;
+      border-bottom: 1px solid #063;
+    }
+
+    .pos-title {
+      color: #063;
+      font-size: 10px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .pos-line {
+      font-size: 24px;
+      line-height: 1.5;
+      letter-spacing: 1px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pos-line .ax { color: #063; font-size: 16px; }
+    .pos-line .val { color: #0f8; }
+    .pos-line .unit { color: #053; font-size: 12px; }
+
+    /* --- Right HUD: Temps + state --- */
+    #panel-data {
+      position: absolute;
+      top: 30px;
+      right: 0;
+      padding: 8px 12px;
+      background: rgba(0,8,4,0.7);
+      border-left: 1px solid #063;
+      border-bottom: 1px solid #063;
+      text-align: right;
+      min-width: 180px;
+    }
+
+    .data-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 16px;
+      padding: 2px 0;
+      border-bottom: 1px solid rgba(0,100,50,0.15);
+    }
+
+    .data-label { color: #063; font-size: 12px; letter-spacing: 1px; }
+    .data-val { color: #f93; font-variant-numeric: tabular-nums; }
+    .data-target { color: #553; font-size: 12px; }
+
+    /* --- Control hints (bottom-left) --- */
+    #panel-controls {
+      position: absolute;
+      bottom: 44px;
+      left: 0;
+      padding: 6px 12px;
+      background: rgba(0,8,4,0.6);
+      border-right: 1px solid #063;
+      border-top: 1px solid #063;
+      font-size: 11px;
+      line-height: 1.7;
+      color: #053;
+    }
+
+    #panel-controls .k { color: #0af; }
+
+    /* --- Bottom bar --- */
+    #bottom-bar {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      padding: 6px 12px;
+      background: rgba(0,8,4,0.85);
+      border-top: 1px solid #0a6;
+      flex-wrap: wrap;
+    }
+
+    .action-btn {
+      border: 1px solid #063;
+      background: rgba(0,20,10,0.8);
+      color: #0a6;
+      font-size: 12px;
+      font-family: 'Share Tech Mono', 'Courier New', monospace;
+      letter-spacing: 2px;
+      padding: 6px 16px;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: all 60ms;
+    }
+
+    .action-btn:hover, .action-btn.active {
+      border-color: #0f8;
+      color: #0f8;
+      background: rgba(0,40,20,0.8);
+      box-shadow: 0 0 8px rgba(0,255,136,0.15);
+    }
+
+    .action-btn.danger {
+      border-color: #633;
+      color: #f66;
+    }
+
+    .action-btn.danger:hover {
+      border-color: #f33;
+      color: #faa;
+      background: rgba(40,0,0,0.8);
+      box-shadow: 0 0 8px rgba(255,50,50,0.15);
+    }
+
+    .action-btn .hint {
+      font-size: 7px;
+      color: #053;
+      display: block;
+    }
+
+    /* Gamepad viz */
+    #gamepad-viz {
+      position: absolute;
+      bottom: 48px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 30px;
+      pointer-events: none;
+    }
+
+    .stick-viz {
+      width: 60px;
+      height: 60px;
+      border: 1px solid #063;
+      border-radius: 50%;
+      position: relative;
+      background: rgba(0,8,4,0.4);
+    }
+
+    .stick-viz .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #0f8;
+      box-shadow: 0 0 6px #0f8;
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    .stick-viz .label {
+      position: absolute;
+      bottom: -14px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 7px;
+      color: #053;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    #speed-indicator {
+      position: absolute;
+      bottom: 48px;
+      right: 12px;
+      text-align: right;
+      pointer-events: none;
+    }
+
+    #speed-indicator .speed-val {
+      font-size: 22px;
+      color: #0f8;
+      letter-spacing: 2px;
+      text-shadow: 0 0 8px rgba(0,255,136,0.3);
+    }
+
+    #speed-indicator .speed-label {
+      font-size: 7px;
+      color: #053;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+    }
+
+    #log-window {
+      position: absolute;
+      bottom: 48px;
+      left: 12px;
+      width: 520px;
+      max-height: 240px;
+      overflow-y: auto;
+      font-size: 11px;
+      pointer-events: none;
+      background: rgba(0,8,4,0.55);
+      border: 1px solid #042;
+      padding: 8px 10px;
+    }
+
+    #log-window .log-line { padding: 1px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #log-window .log-line.cmd { color: #0a6; }
+    #log-window .log-line.err { color: #f44; }
+    #log-window .log-line.info { color: #053; }
+
+    /* ASCII decoration corners */
+    .corner {
+      position: absolute;
+      font-size: 10px;
+      color: #042;
+      pointer-events: none;
+      white-space: pre;
+      line-height: 1;
+    }
+    .corner.tl { top: 26px; left: 264px; }
+    .corner.tr { top: 26px; right: 184px; }
+    .corner.bl { bottom: 44px; left: 264px; }
+    .corner.br { bottom: 44px; right: 184px; }
+  </style>
+</head>
+<body>
+  <div class="noise"></div>
+  <div class="scanline"></div>
+  <div class="vignette"></div>
+
+  <canvas id="main-canvas"></canvas>
+
+  <div id="hud">
+    <div id="header">
+      <span class="sys-id">VORON//PAD v0.1</span>
+      <span id="conn-status" class="disconnected">LINK: OFFLINE</span>
+      <span id="gamepad-status">INPUT: ---</span>
+      <span id="printer-state">STATUS: STANDBY</span>
+    </div>
+
+    <div id="panel-pos">
+      <div class="pos-title">// position</div>
+      <div class="pos-line"><span class="ax">X:</span> <span class="val" id="pos-x">   0.000</span> <span class="unit">mm</span></div>
+      <div class="pos-line"><span class="ax">Y:</span> <span class="val" id="pos-y">   0.000</span> <span class="unit">mm</span></div>
+      <div class="pos-line"><span class="ax">Z:</span> <span class="val" id="pos-z">   0.000</span> <span class="unit">mm</span></div>
+    </div>
+
+    <div id="panel-data">
+      <div class="pos-title">// thermal</div>
+      <div class="data-row">
+        <span class="data-label">HOTEND</span>
+        <span><span class="data-val" id="temp-hotend">--</span><span class="data-target" id="target-hotend"> / --</span></span>
+      </div>
+      <div class="data-row">
+        <span class="data-label">BED</span>
+        <span><span class="data-val" id="temp-bed">--</span><span class="data-target" id="target-bed"> / --</span></span>
+      </div>
+    </div>
+
+    <div id="panel-controls">
+      <div><span class="k">LSTICK</span> XY JOG</div>
+      <div><span class="k">RSTICK</span> Z JOG</div>
+      <div><span class="k">D-PAD</span> HOME X/Y/Z/ALL</div>
+      <div><span class="k">LT/RT</span> SPEED MOD</div>
+      <div><span class="k">A</span> HOME ALL</div>
+      <div><span class="k">B 1.5s</span> E-STOP</div>
+      <div><span class="k">LB/RB</span> RETRACT/EXTRUDE</div>
+    </div>
+
+    <!-- ASCII corners -->
+    <div class="corner tl">+--</div>
+    <div class="corner tr">--+</div>
+    <div class="corner bl">+--</div>
+    <div class="corner br">--+</div>
+
+    <div id="bottom-bar">
+      <button class="action-btn" onclick="window.voronPad?.sendGcode('G28')">HOME<span class="hint">[A]</span></button>
+      <button class="action-btn" onclick="window.voronPad?.sendGcode('QUAD_GANTRY_LEVEL')">QGL<span class="hint">[START]</span></button>
+      <button class="action-btn danger" id="btn-estop" onclick="window.voronPad?.emergencyStop()">E-STOP<span class="hint">[B HOLD]</span></button>
+    </div>
+
+    <div id="gamepad-viz">
+      <div class="stick-viz"><div class="dot" id="dot-left"></div><div class="label">XY</div></div>
+      <div class="stick-viz"><div class="dot" id="dot-right"></div><div class="label">Z</div></div>
+    </div>
+
+    <div id="speed-indicator">
+      <div class="speed-val" id="jog-speed">1.0x</div>
+      <div class="speed-label">jog mm/s</div>
+    </div>
+
+    <div id="log-window"></div>
+  </div>
+
+  <script type="module" src="src/main.ts"></script>
+</body>
+</html>
